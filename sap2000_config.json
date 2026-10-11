@@ -1,4 +1,6 @@
 {
+  "calc_book_path": "C:\\Users\\35345\\Desktop\\新建文件夹\\单立柱 铁 SAP计算书 4x4 260907（C桩) .xlsx",
+  "fill_mode": "all",
   "deflection_region": [
     682,
     743,
@@ -56,30 +58,7 @@
     "case_switch": 0.45,
     "window_close": 0.5
   },
-  "components": [
-    {
-      "id": 1,
-      "name": "杆件_28",
-      "frame_id": "28",
-      "pos": [
-        940,
-        594
-      ],
-      "display_mode": "相对于两端",
-      "enabled": true
-    },
-    {
-      "id": 2,
-      "name": "杆件_1",
-      "frame_id": "1",
-      "pos": [
-        823,
-        721
-      ],
-      "display_mode": "相对于两端",
-      "enabled": true
-    }
-  ],
+  "components": [],
   "output_dir": "output",
   "minimize_on_run": true
 }

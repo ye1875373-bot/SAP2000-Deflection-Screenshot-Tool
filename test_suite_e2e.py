@@ -221,6 +221,59 @@ class SAP2000ToolE2ETest(unittest.TestCase):
         self.assertEqual(len(images), expected_count, f"截图数量应为 {expected_count} 张，实际: {len(images)}")
         print(f"  -> 截图文件校验通过，已生成 {len(images)} 张 PNG 曲线截图！")
 
+    def test_05_excel_filler_calculation_book(self):
+        """测试 5: 验证 Excel 计算书自动回填引擎 (《详细版》与《截图区》)"""
+        print("\n--- [测试 5] 验证 Excel 计算书自动回填引擎 ---")
+        real_calc = r"C:\Users\35345\Desktop\新建文件夹\单立柱 铁 SAP计算书 4x4 260907（C桩) .xlsx"
+        if not os.path.exists(real_calc):
+            print("  -> 未检测到桌面计算书原件，跳过计算书回填物理测试。")
+            return
+
+        import shutil
+        from excel_filler import ExcelCalculationReporter
+
+        test_copy = os.path.abspath("test_output/calc_book_test.xlsx")
+        os.makedirs("test_output", exist_ok=True)
+        shutil.copy2(real_calc, test_copy)
+
+        # 构造 8 工况 × 5 构件的模拟回填数据
+        dummy_img = os.path.abspath("current_deflection_crop.png")
+        if not os.path.exists(dummy_img):
+            dummy_img = os.path.abspath("test_clean_ocr.png")
+
+        from config import DEMO_COMPONENTS
+        records = []
+        for c_idx in range(1, 3):
+            for comp in DEMO_COMPONENTS:
+                records.append({
+                    "构件名称": comp["name"],
+                    "工况序号": c_idx,
+                    "显示模式": comp["display_mode"],
+                    "挠度值(mm)": 1.25 * c_idx,
+                    "单位": "mm",
+                    "截图完整路径": dummy_img,
+                })
+
+        reporter = ExcelCalculationReporter(test_copy)
+        res = reporter.fill_all(
+            data_source=records,
+            calc_book_path=test_copy,
+            fill_mode="all",
+            close_after_fill=True
+        )
+
+        self.assertTrue(res["success"], "计算书回填必须执行成功")
+        self.assertGreater(res["detail_pics"], 0, "详细版必须成功插入图片")
+        self.assertGreater(res["summary_pics"], 0, "截图区必须成功插入图片")
+        print(f"  -> 计算书回填验证通过: 《详细版》插入 {res['detail_pics']} 张, 《截图区》插入 {res['summary_pics']} 张！")
+
+        if os.path.exists(test_copy):
+            try:
+                os.remove(test_copy)
+            except Exception:
+                pass
+
 
 if __name__ == "__main__":
     unittest.main()
+

@@ -43,7 +43,7 @@ DEMO_COMPONENTS = [
     },
     {
         "id": 5,
-        "name": "桁悬臂",
+        "name": "杭",
         "frame_id": "19-1",
         "pos": None,
         "display_mode": "相对最小值",  # 悬臂默认 相对最小值
@@ -55,6 +55,10 @@ DEMO_COMPONENTS = [
 DEFAULT_COMPONENTS: List[Dict[str, Any]] = []
 
 DEFAULT_CONFIG: Dict[str, Any] = {
+    # 目标计算书文件路径及自动回填配置
+    "calc_book_path": r"C:\Users\35345\Desktop\新建文件夹\单立柱 铁 SAP计算书 4x4 260907（C桩) .xlsx",
+    "fill_mode": "all",  # "all": 全部回填(详细版+截图区), "detail": 仅详细版, "summary": 仅截图区
+
     # 截屏区域 [x, y, w, h] (已精准对齐用户红框图: 565×125 与 115×26)
     "deflection_region": [682, 743, 565, 125],  # 挠度图完整区域 (含曲线图、单选框、挠度值与方向)
     "rel_deflection_region": [26, 467, 565, 125],

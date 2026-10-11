@@ -35,6 +35,7 @@ from config import ConfigManager, DEFAULT_COMPONENTS, DEMO_COMPONENTS
 from screen_snipper import RegionSnipper, PointPicker
 from automation_worker import AutomationWorker
 from ocr_engine import get_ocr_engine
+from excel_filler import ExcelFillWorker, ExcelCalculationReporter
 from window_helper import (
     find_diagram_window,
     find_sap2000_main_window,
@@ -151,6 +152,7 @@ class MainWindow(QMainWindow):
         # 核心管理器与数据
         self.cfg_mgr = ConfigManager()
         self.worker: Optional[AutomationWorker] = None
+        self.fill_worker: Optional[ExcelFillWorker] = None
         self.last_excel_path = ""
         self.last_output_dir = ""
 
@@ -516,6 +518,57 @@ class MainWindow(QMainWindow):
         export_bar.addWidget(btn_clear_results)
         res_layout.addLayout(export_bar)
 
+        # 📋 SAP2000 计算书回填控制面板
+        grp_calc = QGroupBox("📋 SAP2000 计算书自动回填 (原生单元格图片 & 极值回填)")
+        calc_layout = QVBoxLayout(grp_calc)
+        calc_layout.setSpacing(6)
+        calc_layout.setContentsMargins(10, 8, 10, 8)
+
+        # 路径选择行
+        row_path = QHBoxLayout()
+        row_path.setSpacing(6)
+        row_path.addWidget(QLabel("计算书路径:"))
+        self.txt_calc_book_path = QLineEdit()
+        self.txt_calc_book_path.setText(self.cfg_mgr.get("calc_book_path", ""))
+        self.txt_calc_book_path.setPlaceholderText("选择或输入 SAP2000 计算书 (.xlsx) 路径...")
+        self.txt_calc_book_path.textChanged.connect(self._on_calc_path_changed)
+        row_path.addWidget(self.txt_calc_book_path, 1)
+
+        self.btn_browse_calc = QPushButton("📂 浏览...")
+        self.btn_browse_calc.setMinimumWidth(80)
+        self.btn_browse_calc.clicked.connect(self._browse_calc_book_path)
+        row_path.addWidget(self.btn_browse_calc)
+
+        self.btn_detect_excel = QPushButton("🔍 检测活动Excel")
+        self.btn_detect_excel.setMinimumWidth(110)
+        self.btn_detect_excel.clicked.connect(self._detect_running_excel_book)
+        row_path.addWidget(self.btn_detect_excel)
+        calc_layout.addLayout(row_path)
+
+        # 回填范围与一键执行行
+        row_act = QHBoxLayout()
+        row_act.setSpacing(6)
+        row_act.addWidget(QLabel("回填范围:"))
+        self.combo_fill_mode = QComboBox()
+        self.combo_fill_mode.addItem("✨ 全部回填 (《详细版》5构件分项 + 《截图区》各工况汇总)", "all")
+        self.combo_fill_mode.addItem("📑 仅回填《详细版》(5个构件分项图与校核数值)", "detail")
+        self.combo_fill_mode.addItem("📊 仅回填《截图区》(8个工况控制挠度图与数值汇总)", "summary")
+        current_mode = self.cfg_mgr.get("fill_mode", "all")
+        idx = self.combo_fill_mode.findData(current_mode)
+        if idx >= 0:
+            self.combo_fill_mode.setCurrentIndex(idx)
+        self.combo_fill_mode.currentIndexChanged.connect(self._on_fill_mode_changed)
+        row_act.addWidget(self.combo_fill_mode, 1)
+
+        self.btn_fill_calc = QPushButton("📥 一键回填到计算书")
+        self.btn_fill_calc.setObjectName("btnFillCalc")
+        self.btn_fill_calc.setMinimumWidth(150)
+        self.btn_fill_calc.clicked.connect(lambda: self._start_excel_fill_action())
+        row_act.addWidget(self.btn_fill_calc)
+        calc_layout.addLayout(row_act)
+
+        res_layout.addWidget(grp_calc)
+
         layout.addWidget(grp_results, 6)
 
         # 日志控制台
@@ -609,6 +662,19 @@ class MainWindow(QMainWindow):
         }
         QPushButton#btnStop:disabled {
             background-color: #e89ea2;
+        }
+        QPushButton#btnFillCalc {
+            background-color: #1a7f37;
+            color: white;
+            font-weight: bold;
+            border: 1px solid #116327;
+        }
+        QPushButton#btnFillCalc:hover {
+            background-color: #2da44e;
+        }
+        QPushButton#btnFillCalc:disabled {
+            background-color: #94d3a2;
+            color: #f0f0f0;
         }
         QTableWidget {
             background-color: #ffffff;
@@ -1690,12 +1756,19 @@ class MainWindow(QMainWindow):
             self.showNormal()
         self.activateWindow()
 
-        reply = QMessageBox.information(
-            self, "任务完成",
-            f"{msg}\n\n报表已保存至:\n{excel_path}\n\n是否立即打开结果文件夹？",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
-        )
-        if reply == QMessageBox.StandardButton.Yes and self.last_output_dir:
+        msg_box = QMessageBox(self)
+        msg_box.setWindowTitle("自动化截图与提取完成")
+        msg_box.setText(f"{msg}\n\n挠度报表已成功生成:\n{excel_path}")
+        msg_box.setInformativeText("是否立即将提取的挠度截图与数值自动回填到 SAP2000 计算书？")
+        btn_fill = msg_box.addButton("📥 立即回填到计算书", QMessageBox.ButtonRole.ActionRole)
+        btn_open = msg_box.addButton("📂 打开结果文件夹", QMessageBox.ButtonRole.ActionRole)
+        btn_close = msg_box.addButton("稍后手动处理", QMessageBox.ButtonRole.RejectRole)
+        msg_box.setDefaultButton(btn_fill)
+        msg_box.exec()
+
+        if msg_box.clickedButton() == btn_fill:
+            self._start_excel_fill_action(excel_path)
+        elif msg_box.clickedButton() == btn_open and self.last_output_dir:
             os.startfile(self.last_output_dir)
 
     @Slot(str)
@@ -1784,6 +1857,166 @@ class MainWindow(QMainWindow):
         from datetime import datetime
         ts = datetime.now().strftime("%H:%M:%S")
         self._on_worker_log(ts, text)
+
+    # ================= SAP2000 计算书自动回填 =================
+
+    def _on_calc_path_changed(self, text: str):
+        self.cfg_mgr.set("calc_book_path", text.strip())
+
+    def _on_fill_mode_changed(self, idx: int):
+        mode = self.combo_fill_mode.currentData()
+        if mode:
+            self.cfg_mgr.set("fill_mode", mode)
+
+    def _browse_calc_book_path(self):
+        curr = self.txt_calc_book_path.text().strip()
+        start_dir = os.path.dirname(curr) if curr and os.path.exists(os.path.dirname(curr)) else os.path.expanduser("~\\Desktop")
+        file_path, _ = QFileDialog.getOpenFileName(
+            self, "选择 SAP2000 计算书 Excel 文件", start_dir, "Excel 工作簿 (*.xlsx *.xls)"
+        )
+        if file_path:
+            self.txt_calc_book_path.setText(file_path)
+            self._on_calc_path_changed(file_path)
+
+    def _detect_running_excel_book(self):
+        """检测当前正在运行的 Excel 实例中是否有已打开的计算书"""
+        try:
+            reporter = ExcelCalculationReporter()
+            wb = reporter.connect_workbook(None)
+            if wb:
+                try:
+                    full_name = str(wb.FullName)
+                except Exception:
+                    full_name = str(wb.Name)
+                self.txt_calc_book_path.setText(full_name)
+                self._on_calc_path_changed(full_name)
+                self.log_info(f"成功识别到活动 Excel 工作簿: {wb.Name}")
+                QMessageBox.information(
+                    self, "识别成功",
+                    f"已连接到正在运行的 Excel 计算书:\n{wb.Name}\n\n路径: {full_name}\n"
+                    f"回填时将直接操作该活动窗口，您可实时查看回填过程！"
+                )
+                return
+        except Exception:
+            pass
+
+        QMessageBox.information(
+            self, "未检测到活动计算书",
+            "未能自动检测到活动 Excel 窗口中的计算书。\n\n"
+            "请确认已打开 Excel 计算书，或点击【浏览...】按钮直接选择计算书文件路径。"
+        )
+
+    def _start_excel_fill_action(self, data_source: Optional[str] = None):
+        """执行 Excel 计算书一键回填"""
+        if self.fill_worker and self.fill_worker.isRunning():
+            QMessageBox.warning(self, "提示", "计算书回填任务正在执行中，请稍候...")
+            return
+
+        # 1. 确定数据来源
+        source = data_source or self.last_excel_path
+        if not source or not os.path.exists(source):
+            # 尝试从表格中临时导出
+            if self.table_results.rowCount() > 0:
+                out_dir = self.last_output_dir if self.last_output_dir else os.path.abspath(self.cfg_mgr.get("output_dir", "output"))
+                os.makedirs(out_dir, exist_ok=True)
+                temp_csv = os.path.join(out_dir, "挠度提取汇总表.csv")
+                data = []
+                for r in range(self.table_results.rowCount()):
+                    item0 = self.table_results.item(r, 0)
+                    item_data = item0.data(Qt.ItemDataRole.UserRole) if item0 else None
+                    if item_data:
+                        data.append(item_data)
+                if data:
+                    import pandas as pd
+                    pd.DataFrame(data).to_csv(temp_csv, index=False, encoding="utf-8-sig")
+                    source = temp_csv
+
+        if not source or not os.path.exists(source):
+            QMessageBox.warning(self, "缺少数据", "当前没有可供回填的挠度提取数据！\n请先执行一次自动化截图采集，或确保表格中已有结果。")
+            return
+
+        # 2. 检查计算书路径
+        calc_path = self.txt_calc_book_path.text().strip()
+        if not calc_path or not os.path.exists(calc_path):
+            # 尝试探测活动 Excel
+            try:
+                reporter = ExcelCalculationReporter()
+                wb = reporter.connect_workbook(None)
+                if wb:
+                    calc_path = str(getattr(wb, "FullName", wb.Name))
+                    self.txt_calc_book_path.setText(calc_path)
+            except Exception:
+                pass
+
+        if not calc_path or not os.path.exists(calc_path):
+            QMessageBox.warning(
+                self, "缺少计算书路径",
+                "请先选择目标 SAP2000 计算书 (.xlsx) 路径，或在 Excel 中打开计算书后点击【检测活动Excel】！"
+            )
+            return
+
+        fill_mode = self.combo_fill_mode.currentData() or "all"
+
+        self.btn_fill_calc.setEnabled(False)
+        self.btn_fill_calc.setText("⏳ 正在回填计算书...")
+        self.lbl_status.setText("正在执行 Excel 计算书自动回填...")
+        self.progress_bar.setValue(0)
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+
+        self.log_info(f"启动计算书回填任务: 来源={os.path.basename(source)}, 目标={os.path.basename(calc_path)}, 模式={fill_mode}")
+
+        self.fill_worker = ExcelFillWorker(
+            data_source=source,
+            calc_book_path=calc_path,
+            fill_mode=fill_mode,
+            close_after_fill=False,
+            parent=self,
+        )
+        self.fill_worker.sig_progress.connect(self._on_excel_fill_progress)
+        self.fill_worker.sig_finished.connect(self._on_excel_fill_finished)
+        self.fill_worker.sig_error.connect(self._on_excel_fill_error)
+        self.fill_worker.start()
+
+    @Slot(int, int, str)
+    def _on_excel_fill_progress(self, current: int, total: int, msg: str):
+        if total > 0:
+            pct = int(current / total * 100)
+            self.progress_bar.setValue(min(pct, 100))
+        self.lbl_status.setText(msg)
+        self.log_info(msg)
+
+    @Slot(dict)
+    def _on_excel_fill_finished(self, res: dict):
+        QApplication.restoreOverrideCursor()
+        self.btn_fill_calc.setEnabled(True)
+        self.btn_fill_calc.setText("📥 一键回填到计算书")
+        self.progress_bar.setValue(100)
+        self.lbl_status.setText("计算书回填完成！")
+
+        detail_pics = res.get("detail_pics", 0)
+        detail_vals = res.get("detail_vals", 0)
+        summary_pics = res.get("summary_pics", 0)
+        summary_vals = res.get("summary_vals", 0)
+        wb_name = res.get("workbook_name", "")
+
+        msg = (
+            f"🎉 成功回填至 SAP2000 计算书: {wb_name}\n\n"
+            f"📊 《详细版》: 插入原生单元格图片 {detail_pics} 张，核算数值 {detail_vals} 个\n"
+            f"📑 《截图区》: 插入控制挠度图片 {summary_pics} 张，极值数据 {summary_vals} 个\n\n"
+            f"所有图片均已嵌入单元格并对齐公式联动，请在 Excel 中检查并保存！"
+        )
+        self.log_info(f"计算书回填圆满完成: {wb_name}")
+        QMessageBox.information(self, "回填完成", msg)
+
+    @Slot(str)
+    def _on_excel_fill_error(self, err_msg: str):
+        QApplication.restoreOverrideCursor()
+        self.btn_fill_calc.setEnabled(True)
+        self.btn_fill_calc.setText("📥 一键回填到计算书")
+        self.lbl_status.setText(f"计算书回填失败: {err_msg}")
+        self.log_info(f"计算书回填失败: {err_msg}")
+        QMessageBox.critical(self, "计算书回填失败", f"回填过程中发生异常:\n{err_msg}")
+
 
 
 def run_app():
