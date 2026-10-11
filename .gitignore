@@ -1,0 +1,25 @@
+# Byte-compiled / optimized
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Output & test results
+output/
+test_output/
+*.log
+
+# Temporary test screenshots
+*.png
+
+# Temporary scratch scripts
+scratch_*.ps1
+
+# IDE & OS
+.idea/
+.vscode/
+.vs/
+*.suo
+*.user
+Thumbs.db
+Desktop.ini
+~$*.xlsx

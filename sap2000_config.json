@@ -1,0 +1,85 @@
+{
+  "deflection_region": [
+    682,
+    743,
+    565,
+    125
+  ],
+  "rel_deflection_region": [
+    26,
+    467,
+    565,
+    125
+  ],
+  "ocr_region": [
+    1101,
+    785,
+    115,
+    26
+  ],
+  "rel_ocr_region": [
+    445,
+    509,
+    115,
+    26
+  ],
+  "case_pos": [
+    840,
+    346
+  ],
+  "rel_case_pos": [
+    184,
+    70
+  ],
+  "case_switch_method": "right",
+  "close_btn_pos": [
+    955,
+    888
+  ],
+  "rel_close_pos": [
+    299,
+    612
+  ],
+  "close_method": "enter",
+  "diagram_win_size": [
+    609,
+    647
+  ],
+  "silent_mode": false,
+  "case_count": 8,
+  "tab_count": 10,
+  "delays": {
+    "countdown": 3,
+    "window_open": 1.0,
+    "key_interval": 0.06,
+    "mode_switch": 0.35,
+    "case_switch": 0.45,
+    "window_close": 0.5
+  },
+  "components": [
+    {
+      "id": 1,
+      "name": "杆件_28",
+      "frame_id": "28",
+      "pos": [
+        940,
+        594
+      ],
+      "display_mode": "相对于两端",
+      "enabled": true
+    },
+    {
+      "id": 2,
+      "name": "杆件_1",
+      "frame_id": "1",
+      "pos": [
+        823,
+        721
+      ],
+      "display_mode": "相对于两端",
+      "enabled": true
+    }
+  ],
+  "output_dir": "output",
+  "minimize_on_run": true
+}
